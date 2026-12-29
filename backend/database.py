@@ -1,8 +1,13 @@
 
 import sqlite3
+import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATABASE_PATH = os.path.join(BASE_DIR, 'datapulse.db')
+
 
 def create_database():
-    connection = sqlite3.connect('datapulse.db')
+    connection = sqlite3.connect(DATABASE_PATH)
     cursor = connection.cursor()
 
     cursor.execute('''
@@ -32,6 +37,7 @@ def create_database():
 
     connection.commit()
     connection.close()
+
 
 if __name__ == '__main__':
     create_database()

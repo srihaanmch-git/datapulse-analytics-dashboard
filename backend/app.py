@@ -2,19 +2,22 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
 import sqlite3
+import os
+from database import create_database, DATABASE_PATH
 
 app = Flask(__name__)
 CORS(app)
 
+# Automatically create database and demo records on startup
+create_database()
 
-# Database connection
+
 def get_database_connection():
-    connection = sqlite3.connect('datapulse.db')
+    connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
     return connection
 
 
-# Home API
 @app.route('/')
 def home():
     return jsonify({
@@ -23,14 +26,13 @@ def home():
     })
 
 
-# Dynamic dashboard statistics from SQLite
 @app.route('/api/stats')
 def get_stats():
     connection = get_database_connection()
 
     stats = connection.execute('''
         SELECT
-            SUM(amount) AS revenue,
+            COALESCE(SUM(amount), 0) AS revenue,
             COUNT(*) AS orders,
             COUNT(DISTINCT customer) AS customers
         FROM orders
@@ -39,14 +41,13 @@ def get_stats():
     connection.close()
 
     return jsonify({
-        "revenue": stats['revenue'] or 0,
+        "revenue": stats['revenue'],
         "customers": stats['customers'],
         "orders": stats['orders'],
         "growth": 18.6
     })
 
 
-# Get all orders from SQLite
 @app.route('/api/orders')
 def get_orders():
     connection = get_database_connection()
@@ -60,6 +61,5 @@ def get_orders():
     return jsonify([dict(order) for order in orders])
 
 
-# Run Flask server
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
