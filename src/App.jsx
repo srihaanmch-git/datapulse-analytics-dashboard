@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react'
 import './App.css'
 
+const API_URL = 'https://datapulse-flask-api.onrender.com'
+
 const chartDataByPeriod = {
   '7': [35, 55, 42, 70, 48, 82, 62],
   '30': [35, 55, 42, 70, 48, 82, 62, 95, 68, 78, 55, 100],
@@ -21,42 +23,52 @@ function App() {
   const [apiError, setApiError] = useState('')
   const [orders, setOrders] = useState([])
   const [ordersError, setOrdersError] = useState('')
+  const [loadingStats, setLoadingStats] = useState(true)
+  const [loadingOrders, setLoadingOrders] = useState(true)
 
-  // Fetch dashboard statistics from Flask
+  // Fetch dashboard statistics from Flask backend
   useEffect(() => {
-    fetch('https://datapulse-analytics-dashboard.onrender.com/api/stats')
+    fetch(`${API_URL}/api/stats`)
       .then((response) => {
         if (!response.ok) {
-          throw new Error('Could not fetch dashboard data')
+          throw new Error(`Statistics request failed (${response.status})`)
         }
         return response.json()
       })
       .then((data) => {
         setApiStats(data)
+        setApiError('')
       })
       .catch((error) => {
         setApiError(error.message)
       })
+      .finally(() => {
+        setLoadingStats(false)
+      })
   }, [])
 
-  // Fetch orders from SQLite database
+  // Fetch recent orders from Flask backend
   useEffect(() => {
-    fetch('https://datapulse-analytics-dashboard.onrender.com/api/orders')
+    fetch(`${API_URL}/api/orders`)
       .then((response) => {
         if (!response.ok) {
-          throw new Error('Could not fetch orders')
+          throw new Error(`Orders request failed (${response.status})`)
         }
         return response.json()
       })
       .then((data) => {
-        setOrders(data)
+        setOrders(Array.isArray(data) ? data : [])
+        setOrdersError('')
       })
       .catch((error) => {
         setOrdersError(error.message)
       })
+      .finally(() => {
+        setLoadingOrders(false)
+      })
   }, [])
 
-  // Statistics cards from database
+  // Dashboard statistics
   const stats = apiStats
     ? [
         {
@@ -67,13 +79,13 @@ function App() {
         },
         {
           title: 'Total Customers',
-          value: apiStats.customers.toLocaleString('en-GB'),
+          value: Number(apiStats.customers).toLocaleString('en-GB'),
           change: '+8.2%',
           icon: '👥',
         },
         {
           title: 'Total Orders',
-          value: apiStats.orders.toLocaleString('en-GB'),
+          value: Number(apiStats.orders).toLocaleString('en-GB'),
           change: '+5.4%',
           icon: '📦',
         },
@@ -89,11 +101,11 @@ function App() {
   const chartData = chartDataByPeriod[period]
   const chartLabels = chartLabelsByPeriod[period]
 
-  // Search database orders
+  // Search orders
   const filteredActivities = orders.filter((item) =>
-    item.customer.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.product.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item.status.toLowerCase().includes(searchTerm.toLowerCase())
+    (item.customer || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (item.product || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (item.status || '').toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   return (
@@ -125,8 +137,6 @@ function App() {
       </aside>
 
       <main className="main-content" id="dashboard">
-
-        {/* Dashboard Header */}
         <header className="topbar">
           <div>
             <h1>Dashboard Overview</h1>
@@ -144,12 +154,16 @@ function App() {
           </select>
         </header>
 
-        {/* API Error */}
-        {apiError && <p>{apiError}</p>}
+        {apiError && (
+          <p className="error-message">
+            Dashboard error: {apiError}
+          </p>
+        )}
 
-        {/* Statistics Cards */}
         <section className="stats-grid">
-          {stats.length > 0 ? (
+          {loadingStats ? (
+            <p>Loading dashboard statistics...</p>
+          ) : stats.length > 0 ? (
             stats.map((stat) => (
               <div className="stat-card" key={stat.title}>
                 <div className="stat-top">
@@ -165,13 +179,11 @@ function App() {
               </div>
             ))
           ) : (
-            <p>Loading dashboard statistics...</p>
+            <p>Statistics are currently unavailable.</p>
           )}
         </section>
 
-        {/* Charts and Performance */}
         <section className="content-grid">
-
           <div className="panel chart-panel" id="analytics">
             <div className="panel-heading">
               <div>
@@ -220,10 +232,8 @@ function App() {
               Your business is performing well this month.
             </p>
           </div>
-
         </section>
 
-        {/* Recent Orders */}
         <section className="panel activity-panel" id="orders">
           <div className="panel-heading">
             <div>
@@ -240,7 +250,11 @@ function App() {
             />
           </div>
 
-          {ordersError && <p>{ordersError}</p>}
+          {ordersError && (
+            <p className="error-message">
+              Orders error: {ordersError}
+            </p>
+          )}
 
           <div className="table-wrapper">
             <table>
@@ -254,14 +268,18 @@ function App() {
               </thead>
 
               <tbody>
-                {filteredActivities.length > 0 ? (
+                {loadingOrders ? (
+                  <tr>
+                    <td colSpan="4">Loading orders...</td>
+                  </tr>
+                ) : filteredActivities.length > 0 ? (
                   filteredActivities.map((item) => (
                     <tr key={item.id}>
                       <td>{item.customer}</td>
                       <td>{item.product}</td>
                       <td>£{Number(item.amount).toFixed(2)}</td>
                       <td>
-                        <span className={`status ${item.status.toLowerCase()}`}>
+                        <span className={`status ${(item.status || '').toLowerCase()}`}>
                           {item.status}
                         </span>
                       </td>
@@ -280,7 +298,6 @@ function App() {
             </table>
           </div>
         </section>
-
       </main>
     </div>
   )
