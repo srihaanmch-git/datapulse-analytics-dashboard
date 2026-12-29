@@ -24,7 +24,7 @@ function App() {
 
   // Fetch dashboard statistics from Flask
   useEffect(() => {
-    fetch('http://127.0.0.1:5000/api/stats')
+    fetch('https://datapulse-analytics-dashboard.onrender.com/api/stats')
       .then((response) => {
         if (!response.ok) {
           throw new Error('Could not fetch dashboard data')
@@ -41,7 +41,7 @@ function App() {
 
   // Fetch orders from SQLite database
   useEffect(() => {
-    fetch('http://127.0.0.1:5000/api/orders')
+    fetch('https://datapulse-analytics-dashboard.onrender.com/api/orders')
       .then((response) => {
         if (!response.ok) {
           throw new Error('Could not fetch orders')
