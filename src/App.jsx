@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 
 const API_URL = 'https://datapulse-flask-api.onrender.com'
@@ -26,54 +26,132 @@ function App() {
   const [loadingStats, setLoadingStats] = useState(true)
   const [loadingOrders, setLoadingOrders] = useState(true)
 
-  // Fetch dashboard statistics from Flask backend
-  useEffect(() => {
-    fetch(`${API_URL}/api/stats`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Statistics request failed (${response.status})`)
-        }
-        return response.json()
-      })
-      .then((data) => {
-        setApiStats(data)
-        setApiError('')
-      })
-      .catch((error) => {
-        setApiError(error.message)
-      })
-      .finally(() => {
-        setLoadingStats(false)
-      })
+  const [showForm, setShowForm] = useState(false)
+  const [savingOrder, setSavingOrder] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [formSuccess, setFormSuccess] = useState('')
+
+  const [newOrder, setNewOrder] = useState({
+    customer: '',
+    product: '',
+    amount: '',
+    status: 'Completed',
+  })
+
+  // Load dashboard statistics
+  const fetchStats = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/stats`)
+      if (!response.ok) throw new Error('Unable to load statistics')
+      const data = await response.json()
+      setApiStats(data)
+      setApiError('')
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setLoadingStats(false)
+    }
   }, [])
 
-  // Fetch recent orders from Flask backend
-  useEffect(() => {
-    fetch(`${API_URL}/api/orders`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Orders request failed (${response.status})`)
-        }
-        return response.json()
-      })
-      .then((data) => {
-        setOrders(Array.isArray(data) ? data : [])
-        setOrdersError('')
-      })
-      .catch((error) => {
-        setOrdersError(error.message)
-      })
-      .finally(() => {
-        setLoadingOrders(false)
-      })
+  // Load orders
+  const fetchOrders = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/orders`)
+      if (!response.ok) throw new Error('Unable to load orders')
+      const data = await response.json()
+      setOrders(Array.isArray(data) ? data : [])
+      setOrdersError('')
+    } catch (error) {
+      setOrdersError(error.message)
+    } finally {
+      setLoadingOrders(false)
+    }
   }, [])
 
-  // Dashboard statistics
+  useEffect(() => {
+    fetchStats()
+    fetchOrders()
+  }, [fetchStats, fetchOrders])
+
+  // Update form fields
+  const handleInputChange = (event) => {
+    const { name, value } = event.target
+
+    setNewOrder((previous) => ({
+      ...previous,
+      [name]: value,
+    }))
+  }
+
+  // Save new order
+  const handleAddOrder = async (event) => {
+    event.preventDefault()
+
+    setFormError('')
+    setFormSuccess('')
+
+    if (
+      !newOrder.customer.trim() ||
+      !newOrder.product.trim() ||
+      !newOrder.amount
+    ) {
+      setFormError('Please fill in all fields.')
+      return
+    }
+
+    if (!Number.isFinite(Number(newOrder.amount)) || Number(newOrder.amount) <= 0) {
+      setFormError('Please enter a valid amount greater than zero.')
+      return
+    }
+
+    setSavingOrder(true)
+
+    try {
+      const response = await fetch(`${API_URL}/api/orders`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          customer: newOrder.customer.trim(),
+          product: newOrder.product.trim(),
+          amount: Number(newOrder.amount),
+          status: newOrder.status,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not save the order.')
+      }
+
+      setFormSuccess('New order added successfully!')
+
+      setNewOrder({
+        customer: '',
+        product: '',
+        amount: '',
+        status: 'Completed',
+      })
+
+      // Refresh dashboard data
+      await Promise.all([fetchStats(), fetchOrders()])
+
+    } catch (error) {
+      setFormError(error.message)
+    } finally {
+      setSavingOrder(false)
+    }
+  }
+
   const stats = apiStats
     ? [
         {
           title: 'Total Revenue',
-          value: `£${Number(apiStats.revenue).toLocaleString('en-GB')}`,
+          value: `£${Number(apiStats.revenue).toLocaleString('en-GB', {
+            minimumFractionDigits: 2,
+          })}`,
           change: '+12.8%',
           icon: '£',
         },
@@ -101,7 +179,6 @@ function App() {
   const chartData = chartDataByPeriod[period]
   const chartLabels = chartLabelsByPeriod[period]
 
-  // Search orders
   const filteredActivities = orders.filter((item) =>
     (item.customer || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     (item.product || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -143,22 +220,31 @@ function App() {
             <p>Welcome back! Here's what's happening with your business.</p>
           </div>
 
-          <select
-            className="date-button"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-          >
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
+          <div className="topbar-actions">
+            <select
+              className="date-button"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+            >
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+              <option value="90">Last 90 days</option>
+            </select>
+
+            <button
+              className="add-order-button"
+              onClick={() => {
+                setShowForm(true)
+                setFormError('')
+                setFormSuccess('')
+              }}
+            >
+              + Add New Order
+            </button>
+          </div>
         </header>
 
-        {apiError && (
-          <p className="error-message">
-            Dashboard error: {apiError}
-          </p>
-        )}
+        {apiError && <p className="error-message">{apiError}</p>}
 
         <section className="stats-grid">
           {loadingStats ? (
@@ -170,9 +256,7 @@ function App() {
                   <span>{stat.title}</span>
                   <span className="stat-icon">{stat.icon}</span>
                 </div>
-
                 <h2>{stat.value}</h2>
-
                 <p>
                   <span className="positive">{stat.change}</span> vs last month
                 </p>
@@ -183,6 +267,99 @@ function App() {
           )}
         </section>
 
+        {showForm && (
+          <section className="panel order-form-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Add New Order</h2>
+                <p>Enter the details of your new sale.</p>
+              </div>
+
+              <button
+                type="button"
+                className="close-form-button"
+                onClick={() => setShowForm(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAddOrder} className="order-form">
+              <label>
+                Customer Name
+                <input
+                  type="text"
+                  name="customer"
+                  placeholder="Enter customer name"
+                  value={newOrder.customer}
+                  onChange={handleInputChange}
+                  required
+                />
+              </label>
+
+              <label>
+                Product Name
+                <input
+                  type="text"
+                  name="product"
+                  placeholder="Enter product name"
+                  value={newOrder.product}
+                  onChange={handleInputChange}
+                  required
+                />
+              </label>
+
+              <label>
+                Sale Amount (£)
+                <input
+                  type="number"
+                  name="amount"
+                  placeholder="Enter amount"
+                  min="0.01"
+                  step="0.01"
+                  value={newOrder.amount}
+                  onChange={handleInputChange}
+                  required
+                />
+              </label>
+
+              <label>
+                Order Status
+                <select
+                  name="status"
+                  value={newOrder.status}
+                  onChange={handleInputChange}
+                >
+                  <option value="Completed">Completed</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </label>
+
+              {formError && <p className="error-message">{formError}</p>}
+              {formSuccess && <p className="success-message">{formSuccess}</p>}
+
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="cancel-button"
+                  onClick={() => setShowForm(false)}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="add-order-button"
+                  disabled={savingOrder}
+                >
+                  {savingOrder ? 'Saving...' : 'Save Order'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
         <section className="content-grid">
           <div className="panel chart-panel" id="analytics">
             <div className="panel-heading">
@@ -190,7 +367,6 @@ function App() {
                 <h2>Revenue Analytics</h2>
                 <p>Monthly revenue performance</p>
               </div>
-
               <span className="chart-label">2026</span>
             </div>
 
@@ -206,10 +382,7 @@ function App() {
               <div className="chart-bars">
                 {chartData.map((height, index) => (
                   <div className="bar-column" key={index}>
-                    <div
-                      className="bar"
-                      style={{ height: `${height}%` }}
-                    />
+                    <div className="bar" style={{ height: `${height}%` }} />
                     <small>{chartLabels[index]}</small>
                   </div>
                 ))}
@@ -250,11 +423,7 @@ function App() {
             />
           </div>
 
-          {ordersError && (
-            <p className="error-message">
-              Orders error: {ordersError}
-            </p>
-          )}
+          {ordersError && <p className="error-message">{ordersError}</p>}
 
           <div className="table-wrapper">
             <table>
@@ -269,9 +438,7 @@ function App() {
 
               <tbody>
                 {loadingOrders ? (
-                  <tr>
-                    <td colSpan="4">Loading orders...</td>
-                  </tr>
+                  <tr><td colSpan="4">Loading orders...</td></tr>
                 ) : filteredActivities.length > 0 ? (
                   filteredActivities.map((item) => (
                     <tr key={item.id}>
@@ -287,11 +454,7 @@ function App() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="4">
-                      {ordersError
-                        ? 'Unable to load orders.'
-                        : 'No matching orders found.'}
-                    </td>
+                    <td colSpan="4">No matching orders found.</td>
                   </tr>
                 )}
               </tbody>
